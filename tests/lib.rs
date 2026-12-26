@@ -168,3 +168,23 @@ fn read_xmp_data() {
     let xmp_data = decoder.xmp_data().unwrap();
     assert_eq!(&xmp_data[0..9], b"<?xpacket");
 }
+
+#[test]
+fn size_limit_is_checked_before_decoding() {
+    let path = Path::new("tests").join("reftest").join("images").join("rgb.jpg");
+    let data = std::fs::read(path).unwrap();
+
+    let mut unread = &data[..];
+    let mut decoder = jpeg::Decoder::new(&mut unread);
+    decoder.read_info().unwrap();
+    let info = decoder.info().unwrap();
+    let size = usize::from(info.width) * usize::from(info.height) * 3;
+    decoder.set_max_decoding_buffer_size(size - 1);
+    assert!(decoder.decode().is_err());
+    // The headers are read, but not the image data.
+    assert!(unread.len() > data.len() / 2);
+
+    let mut decoder = jpeg::Decoder::new(&data[..]);
+    decoder.set_max_decoding_buffer_size(size);
+    assert_eq!(decoder.decode().unwrap().len(), size);
+}

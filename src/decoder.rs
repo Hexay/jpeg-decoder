@@ -395,6 +395,7 @@ impl<R: Read> Decoder<R> {
                     }
 
                     let frame = self.frame.clone().unwrap();
+                    self.check_decoded_size(&frame)?;
                     let scan = parse_sos(&mut self.reader, &frame)?;
 
                     if frame.coding_process == CodingProcess::DctProgressive
@@ -614,6 +615,21 @@ impl<R: Read> Decoder<R> {
         })
     }
 
+    fn check_decoded_size(&self, frame: &FrameInfo) -> Result<()> {
+        if frame
+            .components
+            .len()
+            .checked_mul(frame.output_size.width.into())
+            .and_then(|m| m.checked_mul(frame.output_size.height.into()))
+            .map_or(true, |m| self.decoding_buffer_size_limit < m)
+        {
+            return Err(Error::Format(
+                "size of decoded image exceeds maximum allowed size".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
     fn decode_planes(
         &mut self,
         worker: &mut dyn Worker,
@@ -628,17 +644,7 @@ impl<R: Read> Decoder<R> {
 
         let frame = self.frame.as_ref().unwrap();
 
-        if frame
-            .components
-            .len()
-            .checked_mul(frame.output_size.width.into())
-            .and_then(|m| m.checked_mul(frame.output_size.height.into()))
-            .map_or(true, |m| self.decoding_buffer_size_limit < m)
-        {
-            return Err(Error::Format(
-                "size of decoded image exceeds maximum allowed size".to_owned(),
-            ));
-        }
+        self.check_decoded_size(frame)?;
 
         // If we're decoding a progressive jpeg and a component is unfinished, render what we've got
         if frame.coding_process == CodingProcess::DctProgressive
